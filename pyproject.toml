@@ -1,0 +1,13 @@
+[project]
+name = "who-is-in"
+version = "0.1.0"
+description = "Attendance tracking and management system"
+requires-python = ">=3.14"
+dependencies = [
+    "argcomplete>=3.6.3",
+    "ultralytics>=8.3.230",
+    "opencv-python>=4.12.0.88",
+    "easyocr>=1.7.2",
+    "torch>=2.9.1",
+    "torchvision>=0.24.1"
+]
