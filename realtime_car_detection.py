@@ -1,6 +1,7 @@
 import cv2
 from ultralytics import YOLO
 import easyocr
+import time
 
 # Step 1: Car detector (COCO pretrained)
 car_model = YOLO("yolov8n.pt")
@@ -10,6 +11,31 @@ plate_model = YOLO("license_plate_detector.pt")
 
 # Step 3: EasyOCR reader
 ocr = easyocr.Reader(["en"])  # English OCR
+
+# IOU and memory settings
+def compute_iou(box1, box2):
+    x1 = max(box1[0], box2[0])
+    y1 = max(box1[1], box2[1])
+    x2 = min(box1[2], box2[2])
+    y2 = min(box1[3], box2[3])
+
+    inter_w = max(0, x2 - x1)
+    inter_h = max(0, y2 - y1)
+    inter_area = inter_w * inter_h
+
+    area1 = (box1[2]-box1[0]) * (box1[3]-box1[1])
+    area2 = (box2[2]-box2[0]) * (box2[3]-box2[1])
+    union_area = area1 + area2 - inter_area
+
+    if union_area == 0:
+        return 0
+    return inter_area / union_area
+
+
+recent_plates = []  # each entry: {"bbox": [x1, y1, x2, y2], "timestamp": float, "text": str}
+PLATE_MEMORY_DURATION = 3  # seconds
+IOU_THRESHOLD = 0.5
+
 
 def main():
     # cap = cv2.VideoCapture(0)   # 0 = webcam. Replace with file path if needed.
@@ -51,13 +77,30 @@ def main():
                             # Convert plate coordinates from the cropped car frame to global frame
                             gx1, gy1 = x1 + px1, y1 + py1
                             gx2, gy2 = x1 + px2, y1 + py2
+                            plate_box = [gx1, gy1, gx2, gy2]
 
-                            # Crop the license plate for OCR
-                            plate_crop = car_crop[py1:py2, px1:px2]
+                            # Cleanup old memory
+                            recent_plates[:] = [p for p in recent_plates if time.time() - p["timestamp"] < PLATE_MEMORY_DURATION]
 
-                            # Detect text using EasyOCR from the license plate crop
-                            ocr_results = ocr.readtext(plate_crop)
-                            plate_text = " ".join([r[1] for r in ocr_results]).strip().upper()
+                            # Check if plate overlaps with recently read plate
+                            matched_entry = None
+                            for p in recent_plates:
+                                if compute_iou(plate_box, p["bbox"]) > IOU_THRESHOLD:
+                                    matched_entry = p
+                                    break
+
+                            if matched_entry is not None:
+                                # Skip OCR, use stored text
+                                plate_text = matched_entry["text"]
+                                # Update timestamp so memory persists while visible
+                                matched_entry["timestamp"] = time.time()
+                            else:
+                                # New plate, run OCR
+                                plate_crop = car_crop[py1:py2, px1:px2]
+                                ocr_results = ocr.readtext(plate_crop)
+                                plate_text = " ".join([r[1] for r in ocr_results]).strip().upper()
+                                # Save to memory
+                                recent_plates.append({"bbox": plate_box, "timestamp": time.time(), "text": plate_text})
 
                             # Draw bounding box around license plate and put detected text
                             plate_text_banner = f": ({plate_text})" if plate_text else ""
