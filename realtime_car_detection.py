@@ -1,3 +1,5 @@
+from typing import Dict, List
+
 import cv2
 from ultralytics import YOLO
 import easyocr
@@ -32,7 +34,7 @@ def compute_iou(box1, box2):
     return inter_area / union_area
 
 
-recent_plates = []  # each entry: {"bbox": [x1, y1, x2, y2], "timestamp": float, "text": str}
+recent_plates: List[Dict] = []  # each entry: {"bbox": [x1, y1, x2, y2], "timestamp": float, "text": str}
 PLATE_MEMORY_DURATION = 3  # seconds
 IOU_THRESHOLD = 0.5
 
