@@ -58,8 +58,8 @@ logger.addHandler(handler)
 
 # Ensure CSV header exists
 if not os.path.exists(LOG_FILE):
-    with open(LOG_FILE, "w", newline="") as f:
-        writer = csv.writer(f)
+    with open(LOG_FILE, "w", newline="") as file:
+        writer = csv.writer(file)
         writer.writerow(["timestamp", "plate_text"])
 
 # Function to log to CSV (current rotating file)
@@ -80,10 +80,16 @@ def main():
         print("Error: Could not open video feed.")
         return
 
+    prev_time = time.time()
     while True:
         ret, frame = cap.read()
         if not ret:
             break
+
+        curr_time = time.time()
+        delta = curr_time - prev_time
+        prev_time = curr_time
+        fps = 1 / delta if delta > 0 else 0
 
         # Detect cars from the frame
         car_results = car_model(frame, imgsz=640)
@@ -143,6 +149,9 @@ def main():
                             plate_text_banner = f": ({plate_text})" if plate_text else ""
                             cv2.rectangle(frame, (gx1, gy1), (gx2, gy2), (255, 255, 0), 2)
                             cv2.putText(frame, "Plate" + plate_text_banner, (gx1, gy1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
+
+        # Display FPS
+        cv2.putText(frame, f"FPS: {fps:.1f}", (20,30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0,0,255), 2)
 
         cv2.imshow("CarId", frame)
         if cv2.waitKey(1) == ord("q"):
