@@ -4,6 +4,10 @@ import cv2
 from ultralytics import YOLO
 import easyocr
 import time
+import csv
+import os
+from logging.handlers import TimedRotatingFileHandler
+import logging
 
 # Step 1: Car detector (COCO pretrained)
 car_model = YOLO("yolov8n.pt")
@@ -37,6 +41,35 @@ def compute_iou(box1, box2):
 recent_plates: List[Dict] = []  # each entry: {"bbox": [x1, y1, x2, y2], "timestamp": float, "text": str}
 PLATE_MEMORY_DURATION = 3  # seconds
 IOU_THRESHOLD = 0.5
+
+
+# CSV Logging setup with rotation
+LOG_DIR = "logs"
+os.makedirs(LOG_DIR, exist_ok=True)
+LOG_FILE = os.path.join(LOG_DIR, "plates.csv")
+
+# Use logging just to rotate file by time (15 min), we'll write CSV manually
+logger = logging.getLogger("PlateLogger")
+logger.setLevel(logging.INFO)
+
+handler = TimedRotatingFileHandler(LOG_FILE, when="M", interval=15, backupCount=10, utc=True)
+handler.suffix = "%Y%m%d_%H%M.csv"  # filename will rotate every 15 mins
+logger.addHandler(handler)
+
+# Ensure CSV header exists
+if not os.path.exists(LOG_FILE):
+    with open(LOG_FILE, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["timestamp", "plate_text"])
+
+# Function to log to CSV (current rotating file)
+def log_plate(plate_text):
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    # Use handler's current filename
+    current_file = handler.baseFilename
+    with open(current_file, "a", newline="") as f:
+        log_writer = csv.writer(f)
+        log_writer.writerow([timestamp, plate_text])
 
 
 def main():
@@ -97,19 +130,21 @@ def main():
                                 # Update timestamp so memory persists while visible
                                 matched_entry["timestamp"] = time.time()
                             else:
-                                # New plate, run OCR
+                                # For new plate, run the OCR
                                 plate_crop = car_crop[py1:py2, px1:px2]
                                 ocr_results = ocr.readtext(plate_crop)
                                 plate_text = " ".join([r[1] for r in ocr_results]).strip().upper()
                                 # Save to memory
                                 recent_plates.append({"bbox": plate_box, "timestamp": time.time(), "text": plate_text})
+                                if plate_text:
+                                    log_plate(plate_text)
 
                             # Draw bounding box around license plate and put detected text
                             plate_text_banner = f": ({plate_text})" if plate_text else ""
                             cv2.rectangle(frame, (gx1, gy1), (gx2, gy2), (255, 255, 0), 2)
                             cv2.putText(frame, "Plate" + plate_text_banner, (gx1, gy1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
 
-        cv2.imshow("Car + Plate + OCR", frame)
+        cv2.imshow("CarId", frame)
         if cv2.waitKey(1) == ord("q"):
             break
 
