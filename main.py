@@ -93,7 +93,7 @@ def read_plate_text_easy_ocr(plate_crop, reader):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Runs car ID and license plate recognition on a video feed.",
+        description="Runs cars and license plate recognition on a video feed.",
         add_help=False,
     )
 
