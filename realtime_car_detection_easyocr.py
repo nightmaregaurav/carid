@@ -107,9 +107,6 @@ def main():
 
                 # Car class ID in COCO = 2
                 if cls == 2 and conf > 0.5:
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-                    cv2.putText(frame, "Car", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-
                     # Crop car for license plate detection
                     car_crop = frame[y1:y2, x1:x2]
 
@@ -153,6 +150,10 @@ def main():
                             plate_text_banner = f": ({plate_text})" if plate_text else ""
                             cv2.rectangle(frame, (gx1, gy1), (gx2, gy2), (255, 255, 0), 2)
                             cv2.putText(frame, "Plate" + plate_text_banner, (gx1, gy1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
+
+                    # Draw bounding box around car at last
+                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                    cv2.putText(frame, "Car", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
 
         # Display FPS
         cv2.putText(frame, f"FPS: {fps:.1f}", (20,30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0,0,255), 2)
