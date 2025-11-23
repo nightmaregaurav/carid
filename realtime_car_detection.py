@@ -2,21 +2,18 @@ from typing import Dict, List
 
 import cv2
 from ultralytics import YOLO
-import easyocr
 import time
 import csv
 import os
 from logging.handlers import TimedRotatingFileHandler
 import logging
+import pytesseract
 
 # Step 1: Car detector (COCO pretrained)
 car_model = YOLO("yolov8n.pt")
 
 # Step 2: License plate detector (custom model)
 plate_model = YOLO("license_plate_detector.pt")
-
-# Step 3: EasyOCR reader
-ocr = easyocr.Reader(["en"])  # English OCR
 
 # IOU and memory settings
 def compute_iou(box1, box2):
@@ -72,6 +69,17 @@ def log_plate(plate_text):
         log_writer.writerow([timestamp, plate_text])
 
 
+def read_plate_text(plate_crop):
+    # Convert to grayscale and threshold for better accuracy
+    gray = cv2.cvtColor(plate_crop, cv2.COLOR_BGR2GRAY)
+    _, thresh = cv2.threshold(gray, 120, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+    # Config: only uppercase letters and digits
+    config = r'--psm 7 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+    text = pytesseract.image_to_string(thresh, config=config)
+    return text.strip().upper()
+
+
 def main():
     # cap = cv2.VideoCapture(0)   # 0 = webcam. Replace with file path if needed.
     cap = cv2.VideoCapture("license_plate_detection_test.mp4")   # For video file input
@@ -102,9 +110,6 @@ def main():
 
                 # Car class ID in COCO = 2
                 if cls == 2 and conf > 0.5:
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-                    cv2.putText(frame, "Car", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-
                     # Crop car for license plate detection
                     car_crop = frame[y1:y2, x1:x2]
 
@@ -138,8 +143,7 @@ def main():
                             else:
                                 # For new plate, run the OCR
                                 plate_crop = car_crop[py1:py2, px1:px2]
-                                ocr_results = ocr.readtext(plate_crop)
-                                plate_text = " ".join([r[1] for r in ocr_results]).strip().upper()
+                                plate_text = read_plate_text(plate_crop)
                                 # Save to memory
                                 recent_plates.append({"bbox": plate_box, "timestamp": time.time(), "text": plate_text})
                                 if plate_text:
@@ -149,6 +153,10 @@ def main():
                             plate_text_banner = f": ({plate_text})" if plate_text else ""
                             cv2.rectangle(frame, (gx1, gy1), (gx2, gy2), (255, 255, 0), 2)
                             cv2.putText(frame, "Plate" + plate_text_banner, (gx1, gy1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
+
+                    # Draw bounding box around car at last
+                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                    cv2.putText(frame, "Car", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
 
         # Display FPS
         cv2.putText(frame, f"FPS: {fps:.1f}", (20,30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0,0,255), 2)
