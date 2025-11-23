@@ -7,13 +7,17 @@ import csv
 import os
 from logging.handlers import TimedRotatingFileHandler
 import logging
-import pytesseract
+from paddleocr import PaddleOCR
 
 # Step 1: Car detector (COCO pretrained)
 car_model = YOLO("yolov8n.pt")
 
 # Step 2: License plate detector (custom model)
 plate_model = YOLO("license_plate_detector.pt")
+
+# Step 3: PaddleOCR reader (English, supports orientation detection)
+ocr = PaddleOCR(use_angle_cls=True, lang="en")
+
 
 # IOU and memory settings
 def compute_iou(box1, box2):
@@ -45,12 +49,12 @@ LOG_DIR = "logs"
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_FILE = os.path.join(LOG_DIR, "plates.csv")
 
-# Use logging just to rotate file by time (15 min), we'll write CSV manually
+# Use logging just to rotate file by time (15 min)
 logger = logging.getLogger("PlateLogger")
 logger.setLevel(logging.INFO)
 
 handler = TimedRotatingFileHandler(LOG_FILE, when="M", interval=15, backupCount=10, utc=True)
-handler.suffix = "%Y%m%d_%H%M.csv"  # filename will rotate every 15 mins
+handler.suffix = "%Y%m%d_%H%M.csv"
 logger.addHandler(handler)
 
 # Ensure CSV header exists
@@ -62,22 +66,22 @@ if not os.path.exists(LOG_FILE):
 # Function to log to CSV (current rotating file)
 def log_plate(plate_text):
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-    # Use handler's current filename
     current_file = handler.baseFilename
     with open(current_file, "a", newline="") as f:
         log_writer = csv.writer(f)
         log_writer.writerow([timestamp, plate_text])
 
 
+# PaddleOCR function
 def read_plate_text(plate_crop):
-    # Convert to grayscale and threshold for better accuracy
-    gray = cv2.cvtColor(plate_crop, cv2.COLOR_BGR2GRAY)
-    _, thresh = cv2.threshold(gray, 120, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-
-    # Config: only uppercase letters and digits
-    config = r'--psm 7 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-    text = pytesseract.image_to_string(thresh, config=config)
-    return text.strip().upper()
+    # PaddleOCR expects RGB images
+    rgb_crop = cv2.cvtColor(plate_crop, cv2.COLOR_BGR2RGB)
+    result = ocr.predict(rgb_crop)
+    # result is list of detection; contains 'rec_texts' key for recognized texts, which is a list of lines
+    if result and len(result) > 0 and len(result[0]["rec_texts"]) > 0:
+        text = result[0]["rec_texts"][0]
+        return text.strip().upper()
+    return ""
 
 
 def main():
@@ -128,15 +132,14 @@ def main():
                             # Cleanup old memory
                             recent_plates[:] = [p for p in recent_plates if time.time() - p["timestamp"] < PLATE_MEMORY_DURATION]
 
-                            # Check if plate overlaps with recently read plate
+                            # Check overlap with recent plates
                             matched_entry = None
                             for p in recent_plates:
                                 if compute_iou(plate_box, p["bbox"]) > IOU_THRESHOLD:
                                     matched_entry = p
                                     break
 
-                            if matched_entry is not None:
-                                # Skip OCR, use stored text
+                            if matched_entry:
                                 plate_text = matched_entry["text"]
                                 # Update timestamp so memory persists while visible
                                 matched_entry["timestamp"] = time.time()
@@ -144,7 +147,7 @@ def main():
                                 # For new plate, run the OCR
                                 plate_crop = car_crop[py1:py2, px1:px2]
                                 plate_text = read_plate_text(plate_crop)
-                                # Save to memory
+                                # Save to recent plates
                                 recent_plates.append({"bbox": plate_box, "timestamp": time.time(), "text": plate_text})
                                 if plate_text:
                                     log_plate(plate_text)
@@ -159,7 +162,7 @@ def main():
                     cv2.putText(frame, "Car", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
 
         # Display FPS
-        cv2.putText(frame, f"FPS: {fps:.1f}", (20,30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0,0,255), 2)
+        cv2.putText(frame, f"FPS: {fps:.1f}", (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
 
         cv2.imshow("CarId", frame)
         if cv2.waitKey(1) == ord("q"):
@@ -167,6 +170,7 @@ def main():
 
     cap.release()
     cv2.destroyAllWindows()
+
 
 if __name__ == "__main__":
     main()
