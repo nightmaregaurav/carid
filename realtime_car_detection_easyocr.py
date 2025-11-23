@@ -72,6 +72,11 @@ def log_plate(plate_text):
         log_writer.writerow([timestamp, plate_text])
 
 
+def read_plate_text(plate_crop):
+    ocr_results = ocr.readtext(plate_crop)
+    return " ".join([r[1] for r in ocr_results]).strip().upper()
+
+
 def main():
     # cap = cv2.VideoCapture(0)   # 0 = webcam. Replace with file path if needed.
     cap = cv2.VideoCapture("license_plate_detection_test.mp4")   # For video file input
@@ -138,8 +143,7 @@ def main():
                             else:
                                 # For new plate, run the OCR
                                 plate_crop = car_crop[py1:py2, px1:px2]
-                                ocr_results = ocr.readtext(plate_crop)
-                                plate_text = " ".join([r[1] for r in ocr_results]).strip().upper()
+                                plate_text = read_plate_text(plate_crop)
                                 # Save to memory
                                 recent_plates.append({"bbox": plate_box, "timestamp": time.time(), "text": plate_text})
                                 if plate_text:
